@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="images/notes_banner.svg" alt="Notes" width="84%" />
+  <img src="images/notes_banner.svg" alt="Notes" width="64%" />
 </p>
 
 [![Download](https://img.shields.io/badge/Download-Latest_APK-A6E3A1?style=for-the-badge&logo=android&logoColor=1E1E2E)](https://github.com/jegly/Notes/releases/latest)
