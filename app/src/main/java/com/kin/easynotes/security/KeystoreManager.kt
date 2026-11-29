@@ -217,7 +217,7 @@ class KeystoreManager(private val context: Context) {
      */
     fun decrypt(ciphertext: String): Result<String> {
         return try {
-            val masterKey = getKey() ?: return Result.failure(KeystoreError.KeyNotFound)
+            val masterKey = getKeyOrThrow() ?: return Result.failure(KeystoreError.KeyNotFound)
             val parts     = ciphertext.split(":")
             when {
                 parts.size == ENVELOPE_PARTS && parts[0] == ENVELOPE_PREFIX ->
@@ -320,11 +320,20 @@ class KeystoreManager(private val context: Context) {
         }
     }
 
+    /**
+     * Resolves the master key, propagating Keystore exceptions. Returns null only when the
+     * alias is genuinely absent. The swallow-everything [getKey] made a momentary Keystore
+     * failure indistinguishable from "key deleted", so callers could not tell retry from fail.
+     */
+    private fun getKeyOrThrow(): SecretKey? {
+        val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER)
+        keyStore.load(null)
+        return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+    }
+
     private fun getKey(): SecretKey? {
         return try {
-            val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER)
-            keyStore.load(null)
-            keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+            getKeyOrThrow()
         } catch (e: Exception) {
             null
         }

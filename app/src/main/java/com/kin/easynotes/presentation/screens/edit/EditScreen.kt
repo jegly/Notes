@@ -247,6 +247,8 @@ fun ObserveLifecycleEvents(viewModel: EditViewModel) {
             // the debounced autosave in the ViewModel does the real work.
             if (event == Lifecycle.Event.ON_PAUSE) {
                 viewModel.saveNote(viewModel.noteId.value)
+            } else if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.retryLoadIfNeeded()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
