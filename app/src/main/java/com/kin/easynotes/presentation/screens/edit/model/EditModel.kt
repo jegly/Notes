@@ -282,9 +282,27 @@ class EditViewModel @Inject constructor(
     // the note while the user was still typing.
     private var isLoaded = false
 
+    /** Note id whose last load failed, so a resume/unlock can retry instead of staying dead. */
+    private var loadFailedId: Int? = null
+
+    /**
+     * Retry a load that failed (device locked / app-switch race). Called when the screen
+     * resumes. No-op unless the previous load failed and the session is active again.
+     */
+    fun retryLoadIfNeeded() {
+        val id = loadFailedId ?: return
+        if (encryption.isPasswordEmpty()) return
+        loadFailedId = null
+        isLoaded = false
+        isDeleted = false
+        _saveError.value = null
+        setupNoteData(id)
+    }
+
     fun setupNoteData(id: Int = noteId.value) {
         if (id == 0 || isLoaded) return
         isLoaded = true
+        loadFailedId = null
         _isNoteLoading.value = true
         viewModelScope.launch {
             try {
@@ -303,8 +321,8 @@ class EditViewModel @Inject constructor(
             // size, so opening a large note here froze the UI for as long as the
             // secure element took to run through the whole body.
             val (name, nameStatus, description, descStatus) = withContext(Dispatchers.Default) {
-                val (n, nStatus) = encryption.decrypt(note.name)
-                val (d, dStatus) = encryption.decrypt(note.description)
+                val (n, nStatus) = encryption.decryptWithRetry(note.name)
+                val (d, dStatus) = encryption.decryptWithRetry(note.description)
                 DecryptedNote(n, nStatus, d, dStatus)
             }
             if (nameStatus == DecryptionResult.SUCCESS && descStatus == DecryptionResult.SUCCESS) {
@@ -323,8 +341,16 @@ class EditViewModel @Inject constructor(
             } else {
                 // Could not decrypt — surface it instead of silently showing an empty
                 // editor that would overwrite the real note on the next save.
+                // Keep saves blocked, but remember the id so resume can retry.
                 isDeleted = true
-                _saveError.value = "This note could not be decrypted on this device."
+                val transient = nameStatus == DecryptionResult.TRANSIENT ||
+                        descStatus == DecryptionResult.TRANSIENT ||
+                        nameStatus == DecryptionResult.LOADING ||
+                        descStatus == DecryptionResult.LOADING
+                if (transient) loadFailedId = note.id
+                _saveError.value = if (transient)
+                    "Note is temporarily unavailable. It will reload when the device is unlocked."
+                else "This note could not be decrypted on this device."
             }
         } else {
             syncNote(note)

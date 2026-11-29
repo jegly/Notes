@@ -147,9 +147,9 @@ class NoteUseCase @Inject constructor(
         return Result.success(note.copy(name = name, description = description, encrypted = true))
     }
 
-    private fun decryptNote(note: Note): Pair<Note, DecryptionResult> {
-        val (decryptedName, nameResult) = encryptionHelper.decrypt(note.name)
-        val (decryptedDescription, descResult) = encryptionHelper.decrypt(note.description)
+    private suspend fun decryptNote(note: Note): Pair<Note, DecryptionResult> {
+        val (decryptedName, nameResult) = encryptionHelper.decryptWithRetry(note.name)
+        val (decryptedDescription, descResult) = encryptionHelper.decryptWithRetry(note.description)
         // Use the worse of the two results
         val result = if (nameResult == DecryptionResult.SUCCESS && descResult == DecryptionResult.SUCCESS)
             DecryptionResult.SUCCESS else descResult

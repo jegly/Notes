@@ -1,6 +1,8 @@
 package com.kin.easynotes.presentation.components
 
 import com.kin.easynotes.security.KeystoreManager
+import kotlinx.coroutines.delay
+import javax.crypto.AEADBadTagException
 
 /**
  * Thin wrapper around KeystoreManager that preserves the existing interface
@@ -18,20 +20,34 @@ class EncryptionHelper(
     private val mutableSessionToken: StringBuilder,
     val keystoreManager: KeystoreManager
 ) {
-    fun isPasswordEmpty(): Boolean = mutableSessionToken.isEmpty()
+    // Session state is read on Dispatchers.Default/IO (decrypt) while lock()/login mutate it
+    // on the main thread. A StringBuilder is not thread-safe, so the buffer was observable
+    // half-cleared. The authoritative flag is now a volatile boolean, flipped *before* the
+    // buffer is wiped, and every buffer mutation happens under one monitor.
+    private val sessionLock = Any()
+    @Volatile private var active: Boolean = mutableSessionToken.isNotEmpty()
+
+    fun isPasswordEmpty(): Boolean = !active
 
     fun removePassword() {
-        mutableSessionToken.setLength(0)
-        // Zeroize the buffer explicitly
-        for (i in 0 until mutableSessionToken.capacity()) {
-            try { mutableSessionToken.setCharAt(i, '\u0000') } catch (e: Exception) { break }
+        active = false
+        synchronized(sessionLock) {
+            val cap = mutableSessionToken.capacity()
+            mutableSessionToken.setLength(0)
+            // Zeroize the buffer explicitly
+            for (i in 0 until cap) {
+                try { mutableSessionToken.setCharAt(i, '\u0000') } catch (e: Exception) { break }
+            }
+            mutableSessionToken.setLength(0)
         }
-        mutableSessionToken.setLength(0)
     }
 
     fun setPassword(newPassword: String) {
-        mutableSessionToken.setLength(0)
-        mutableSessionToken.append(newPassword)
+        synchronized(sessionLock) {
+            mutableSessionToken.setLength(0)
+            mutableSessionToken.append(newPassword)
+            active = newPassword.isNotEmpty()
+        }
     }
 
     /**
@@ -68,14 +84,49 @@ class EncryptionHelper(
                 isEnvelope || parts.size == KeystoreManager.DIRECT_PARTS -> {
                     val result = keystoreManager.decrypt(data)
                     if (result.isSuccess) Pair(result.getOrNull(), DecryptionResult.SUCCESS)
-                    else Pair(null, DecryptionResult.BAD_PASSWORD)
+                    else Pair(null, classify(result.exceptionOrNull()))
                 }
                 parts.size == 3 -> Pair(null, DecryptionResult.LEGACY_FORMAT) // pre-v2 format
                 else -> Pair(null, DecryptionResult.INVALID_DATA)
             }
         } catch (e: Exception) {
-            Pair(null, DecryptionResult.BAD_PASSWORD)
+            Pair(null, classify(e))
         }
+    }
+
+    /**
+     * Only a genuine integrity failure or a missing key means the note cannot be read.
+     * Everything else from the Keystore (device locked, secure element busy, provider
+     * hiccup during a lock/unlock or app-switch transition) is momentary and is reported as
+     * [DecryptionResult.TRANSIENT] so callers retry instead of declaring the note lost.
+     */
+    private fun classify(e: Throwable?): DecryptionResult = when {
+        e == null -> DecryptionResult.BAD_PASSWORD
+        e is KeystoreManager.KeystoreError.KeyNotFound -> DecryptionResult.BAD_PASSWORD
+        e is AEADBadTagException -> DecryptionResult.BAD_PASSWORD
+        e is IllegalArgumentException -> DecryptionResult.BAD_PASSWORD
+        e.message == "Invalid ciphertext format" -> DecryptionResult.INVALID_DATA
+        else -> DecryptionResult.TRANSIENT
+    }
+
+    /**
+     * [decrypt] with bounded retry for [DecryptionResult.TRANSIENT]. Suspending, so it never
+     * blocks a thread. A LOADING result (session actually locked) is not retried — that is a
+     * real lock, not a race.
+     */
+    suspend fun decryptWithRetry(data: String): Pair<String?, DecryptionResult> {
+        var attempt = 0
+        while (true) {
+            val r = decrypt(data)
+            if (r.second != DecryptionResult.TRANSIENT || attempt >= RETRY_ATTEMPTS) return r
+            attempt++
+            delay(RETRY_BASE_DELAY_MS * attempt)
+        }
+    }
+
+    private companion object {
+        const val RETRY_ATTEMPTS = 4
+        const val RETRY_BASE_DELAY_MS = 150L
     }
 }
 
@@ -86,5 +137,7 @@ enum class DecryptionResult {
     BLANK_DATA,
     BAD_PASSWORD,
     LOADING,
-    LEGACY_FORMAT
+    LEGACY_FORMAT,
+    /** Keystore refused momentarily (device locked / app-switch); safe to retry. */
+    TRANSIENT
 }
