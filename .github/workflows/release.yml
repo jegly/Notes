@@ -83,7 +83,10 @@ jobs:
           java-version: 21
 
       # Also validates gradle-wrapper.jar against Gradle's published checksums.
+      # Caching is off: every build starts from a clean Gradle User Home.
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
 
       - name: Build unsigned release APK
         env:
