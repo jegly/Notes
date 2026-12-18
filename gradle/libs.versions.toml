@@ -14,7 +14,7 @@ kotlin = "2.5.0"
 # KSP's version no longer tracks the Kotlin version — 2.3.0 was numbered to sort above
 # 2.2.20-2.0.4 for Gradle's benefit. 2.3.11 supports Kotlin 2.2+ and carries explicit
 # Kotlin 2.4.0 fixes.
-ksp = "2.3.15"
+ksp = "2.3.16"
 m3color = "2026.1"
 room = "2.8.5"                     # latest release
 activityCompose = "1.13.0"         # latest release
@@ -55,6 +55,10 @@ hilt-navigation-compose = { module = "androidx.hilt:hilt-navigation-compose", ve
 # hiltViewModel moved to in androidx.hilt 1.4.0. Pulled in transitively by
 # hilt-navigation-compose, but declared explicitly since we import from it directly.
 hilt-lifecycle-viewmodel-compose = { module = "androidx.hilt:hilt-lifecycle-viewmodel-compose", version.ref = "hiltNavigationCompose" }
+# Hilt 2.61 bundles kotlin-metadata-jvm 2.4, which can't read Kotlin 2.5 classes
+# (google/dagger#5415). Put the matching version on the KSP classpath; tied to `kotlin`
+# so it moves with every Kotlin bump. Drop once a Dagger release supports Kotlin 2.5.
+kotlin-metadata-jvm = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version.ref = "kotlin" }
 
 # Coil 3 — note the `coil-kt.coil3` group (coil 3 is repackaged)
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coilCompose" }
