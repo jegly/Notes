@@ -11,7 +11,12 @@ android {
     namespace = "com.kin.easynotes"
     // Must be >= targetSdk. Was 36 while targetSdk was already 37, which opts the app into
     // every Android 17 behaviour change without compiling against the API that defines them.
-    compileSdk = 37
+        compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
+
 
     defaultConfig {
         applicationId = "com.notes.app"
