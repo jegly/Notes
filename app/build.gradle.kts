@@ -11,12 +11,11 @@ android {
     namespace = "com.kin.easynotes"
     // Must be >= targetSdk. Was 36 while targetSdk was already 37, which opts the app into
     // every Android 17 behaviour change without compiling against the API that defines them.
-        compileSdk {
+    compileSdk {
         version = release(37) {
             minorApiLevel = 2
         }
     }
-
 
     defaultConfig {
         applicationId = "com.notes.app"
@@ -89,6 +88,8 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     ksp(libs.hilt.android.compiler)
     ksp(libs.hilt.compile)
+    // Lets Hilt read Kotlin 2.5 classes until Dagger supports it (google/dagger#5415).
+    ksp(libs.kotlin.metadata.jvm)
     implementation(libs.hilt.android)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.lifecycle.runtime.compose)
